@@ -90,25 +90,34 @@ async def search(query: Query, thread: UUID, x_session_id: UUID = Header()):
             yield event("sources", public)
             yield event("status", {"message": "Writing answer"})
             answer = ""
+            answer_parts = []
             verification = None
             if settings.demo_mode:
                 answer = ("**Demo mode**\n\nThis sample shows how Prama streams an answer."
                           " Jina Reader extracts full pages [1], and Groq writes the cited answer [2]."
                           " Live responses require provider credentials.")
+                for chunk in chunks(answer):
+                    yield event("token", {"text": chunk})
+                    await asyncio.sleep(0.008)
+
             elif query.mode == "web" and not sources:
                 answer = ("I couldn't find web sources for this question. "
                           "Try rephrasing it or asking something more specific.")
+                for chunk in chunks(answer):
+                    yield event("token", {"text": chunk})
+                    await asyncio.sleep(0.008)                
             else:
-                answer = await generate_answer(app.state.client, query, sources)
+                async for token in  generate_answer(app.state.client, query, sources):
+                    answer_parts.append(token)
+                    yield event("token", {"text": token})
+                answer = "".join(answer_parts)
                 if query.mode == "web" and sources:
                     yield event("status", {"message": "Verifying citations"})
                     answer, verification = await verify_answer(app.state.client, answer, sources)
                     yield event("verification", verification)
             if not answer.strip():
                 raise RuntimeError("The model did not return an answer")
-            for chunk in chunks(answer):
-                yield event("token", {"text": chunk})
-                await asyncio.sleep(0.008)
+            
             saved = False
             if PERSISTENCE and not settings.demo_mode:
                 try:
