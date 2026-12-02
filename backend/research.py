@@ -132,7 +132,6 @@ def groq_headers():
         "Content-Type": "application/json",
     }
 
-
 async def groq_complete(client, messages, *, json_mode=False, max_tokens=2500, temperature=0.2):
     payload = {
         "model": settings.groq_model,
@@ -143,6 +142,8 @@ async def groq_complete(client, messages, *, json_mode=False, max_tokens=2500, t
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
+    
+
     response = await client.post(GROQ_URL, headers=groq_headers(), json=payload)
     response.raise_for_status()
     data = response.json()
@@ -151,6 +152,34 @@ async def groq_complete(client, messages, *, json_mode=False, max_tokens=2500, t
     except (KeyError, IndexError, TypeError) as exc:
         raise RuntimeError("Groq returned an unexpected response") from exc
 
+async def groq_stream(client, messages, *, json_mode=False, max_tokens=2500, temperature=0.2):
+    payload = {
+        "model": settings.groq_model,
+        "messages": messages,
+        "stream": True,
+        "max_completion_tokens": max_tokens,
+        "temperature": temperature,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    async with client.stream(
+        "POST", 
+        GROQ_URL,
+        json=payload,
+        headers = groq_headers(),
+    ) as response:
+        response.raise_for_status()
+        async for line in response.aiter_lines():
+            if not line or not line.startswith("data: "):
+                continue
+            data_str = line[6:].strip()
+            if data_str == "[Done]":
+                break
+            data = json.loads(data_str)
+            delta = data.get("choices", [{}])[0].get("delta", {})
+            content = delta.get("content", "")
+            if content:
+                yield content
 
 def parse_jina_items(payload):
     if isinstance(payload, list):
@@ -579,7 +608,9 @@ async def generate_answer(client, query, sources):
         "role": "user",
         "content": json.dumps({"question": query.question, "sources": evidence}),
     })
-    return await groq_complete(client, messages, max_tokens=2500, temperature=0.2)
+    async for chunk in groq_stream(client, messages, max_tokens=2500, temperature=0.2):
+        yield chunk
+   
 
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
