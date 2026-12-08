@@ -1,4 +1,16 @@
 "use client";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ChevronDown, Sparkles } from "lucide-react";
+
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, Check, Ellipsis, ExternalLink, Globe2, History, Menu, MessageSquare, Moon, Pencil, Pin, PinOff, Plus, Send, Square, Sun, Trash2, X } from "lucide-react";
@@ -19,6 +31,15 @@ const prompts = [
   ["Jobs", "Search for most recent AI engineering jobs"],
   ["Learning", "Best AI engineering courses"],
 ];
+
+
+const MODELS = [
+  { id: "fast", label: "Prama Fast", description: "Quick answers" },
+  { id: "balanced", label: "Prama Balanced", description: "Default research" },
+  { id: "deep", label: "Prama Deep", description: "Thorough synthesis" },
+] as const;
+
+type ModelId = (typeof MODELS)[number]["id"];
 
 async function readEvents(response: Response, onEvent: (name: string, data: string) => void) {
   const reader = response.body!.getReader();
@@ -82,6 +103,8 @@ function answerMarkdown(turn: Turn) {
 }
 
 export default function Home() {
+  const [model, setModel] = useState<ModelId>("balanced"); // state: selected model
+  const activeModel = MODELS.find((item) => item.id === model) ?? MODELS[1];
   const [threads, setThreads] = useState<Thread[]>([]);
   const [current, setCurrent] = useState<Thread | null>(null);
   const [mode, setMode] = useState<Mode>("web");
@@ -295,7 +318,12 @@ export default function Home() {
         method: "POST",
         signal: controller.signal,
         headers: { "content-type": "application/json", "x-session-id": session.current },
-        body: JSON.stringify({ question: clean, mode, history: thread.turns.slice(-8).map(({ question, answer }) => ({ question, answer })) }),
+        body: JSON.stringify({
+          question: clean,
+          mode,
+          model,
+          history: thread.turns.slice(-8).map(({ question, answer }) => ({ question, answer }))
+        }),
       });
       if (!response.ok) {
         const data = await response.json();
@@ -414,14 +442,90 @@ export default function Home() {
                 if (event.key === "Tab" && !event.shiftKey && suggestion && !question) { event.preventDefault(); setQuestion(suggestion); return; }
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(question); }
               }} />
+
             <div className="composer-actions">
               <div className="mode" aria-label="Answer mode">
-                <Button type="button" aria-pressed={mode === "web"} onClick={() => setMode("web")}><Globe2 size={16} /> Web search</Button>
-                <Button type="button" aria-pressed={mode === "chat"} onClick={() => setMode("chat")}><MessageSquare size={16} /> Chat</Button>
+                <Button type="button" aria-pressed={mode === "web"} onClick={() => setMode("web")}>
+                  <Globe2 size={16} /> Web search
+                </Button>
+                <Button type="button" aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>
+                  <MessageSquare size={16} /> Chat
+                </Button>
               </div>
-              {suggestion && !question && <span className="suggestion-hint" aria-hidden="true"><kbd>Tab</kbd> to use suggestion</span>}
-              {busy ? <Button type="button" className="send" variant="primary" aria-label="Stop answer" onClick={() => request.current?.abort()}><Square size={17} /></Button>
-                : <Button type="submit" className="send" variant="primary" aria-label="Send question" disabled={!question.trim()}><Send size={17} /></Button>}
+              {/* MODEL SELECTOR DROPDOWN */}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  type="button"
+                  disabled={busy}
+                  aria-label="Select model"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  <Sparkles size={14} className="shrink-0 text-amber-500" />
+                  <span className="truncate max-w">{activeModel.label}</span>
+                  <ChevronDown size={14} className="shrink-0 opacity-70" />
+
+                </DropdownMenuTrigger>
+
+                <DropdownMenuContent
+                  align="start"
+                  sideOffset={8}
+                  className="w-64 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Model
+                    </DropdownMenuLabel>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator className="my-1 bg-border/60" />
+                  <DropdownMenuRadioGroup
+                    value={model}
+                    onValueChange={(value) => setModel(value as ModelId)}
+                    className="flex flex-col gap-0.5"
+                  >
+                    {MODELS.map((item) => (
+                      <DropdownMenuRadioItem
+                        key={item.id}
+                        value={item.id}
+                        className="flex cursor-pointer items-start gap-2.5 rounded-lg py-2 pr-2.5 pl-8 text-left transition-colors focus:bg-accent focus:text-accent-foreground data-[state=checked]:bg-accent/60"
+                      >
+                        <div className="flex flex-col gap-0.5 leading-tight">
+                          <span className="text-xs font-medium text-foreground">{item.label}</span>
+                          <span className="text-[11px] text-muted-foreground">{item.description}</span>
+                        </div>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+
+              {suggestion && !question && (
+                <span className="suggestion-hint" aria-hidden="true">
+                  <kbd>Tab</kbd> to use suggestion
+                </span>
+              )}
+
+              {busy ? (
+                <Button
+                  type="button"
+                  className="send"
+                  variant="primary"
+                  aria-label="Stop answer"
+                  onClick={() => request.current?.abort()}
+                >
+                  <Square size={17} />
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  className="send"
+                  variant="primary"
+                  aria-label="Send question"
+                  disabled={!question.trim()}
+                >
+                  <Send size={17} />
+                </Button>
+              )}
             </div>
           </form>
           {!current && <section className="suggestions" aria-label="Suggested questions">
