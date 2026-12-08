@@ -9,7 +9,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
 from research import (JinaAuthError, Query, Source, generate_answer, retrieve_sources, settings, split_followups,
-                      verify_answer)
+                      verify_answer, resolve_groq_model)
 
 log = logging.getLogger(__name__)
 PERSISTENCE = bool(settings.supabase_url and settings.supabase_secret_key)
@@ -103,8 +103,9 @@ async def search(query: Query, thread: UUID, x_session_id: UUID = Header()):
                 answer = ("I couldn't find web sources for this question. "
                           "Try rephrasing it or asking something more specific.")
             else:
+                groq_model = resolve_groq_model(query.model)
                 # Follow-up questions arrive in the same completion; remove them before verification.
-                answer, followups = split_followups(await generate_answer(app.state.client, query, sources))
+                answer, followups = split_followups(await generate_answer(app.state.client, query, sources, groq_model))
                 if query.mode == "web" and sources:
                     yield event("status", {"message": "Verifying citations"})
                     answer, verification = await verify_answer(app.state.client, answer, sources)

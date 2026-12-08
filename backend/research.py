@@ -4,7 +4,7 @@ import json
 import logging
 import re
 from functools import lru_cache
-from typing import TypedDict
+from typing import TypedDict, Literal
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -26,7 +26,11 @@ class Settings(BaseSettings):
     jina_search_url: str = "https://s.jina.ai/"
     jina_reader_url: str = "https://r.jina.ai/"
     groq_api_key: str = ""
-    groq_model: str = "openai/gpt-oss-20b"
+    GROQ_MODELS: dict[str, str] = {
+    "fast": "openai/gpt-oss-20b",
+    "balanced": "llama-3.3-70b-versatile",
+    "deep": "openai/gpt-oss-120b",
+        }
     upstash_redis_rest_url: str = ""
     upstash_redis_rest_token: str = ""
     pinecone_api_key: str = ""
@@ -56,11 +60,13 @@ class Turn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     answer: str = Field(max_length=40000)
 
+ModelId = Literal["fast", "balanced", "deep"]
 
 class Query(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     history: list[Turn] = Field(default_factory=list, max_length=8)
     mode: str = Field(default="web", pattern="^(web|chat)$")
+    model: ModelId = "balanced"
 
 
 class Research(TypedDict, total=False):
@@ -125,6 +131,8 @@ async def redis(client, command):
         log.warning("Redis request failed")
         return None
 
+def resolve_groq_model(selected: str | None) -> str:
+    return settings.GROQ_MODELS.get(selected or "", settings.GROQ_MODELS["balanced"])
 
 def groq_headers():
     return {
@@ -133,9 +141,9 @@ def groq_headers():
     }
 
 
-async def groq_complete(client, messages, *, json_mode=False, max_tokens=2500, temperature=0.2):
+async def groq_complete(client, messages, *, json_mode=False, max_tokens=2500, temperature=0.2, model):
     payload = {
-        "model": settings.groq_model,
+        "model": model,
         "messages": messages,
         "stream": False,
         "max_completion_tokens": max_tokens,
@@ -596,7 +604,7 @@ def base_instruction(mode):
     )
 
 
-async def generate_answer(client, query, sources):
+async def generate_answer(client, query, sources, model):
     evidence = [
         {"number": index, "url": str(source.url), "title": source.title, "content": source.content}
         for index, source in enumerate(sources, 1)
@@ -611,7 +619,7 @@ async def generate_answer(client, query, sources):
         "role": "user",
         "content": json.dumps({"question": query.question, "sources": evidence}),
     })
-    return await groq_complete(client, messages, max_tokens=2500, temperature=0.2)
+    return await groq_complete(client, messages, max_tokens=2500, temperature=0.2, model=model)
 
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
