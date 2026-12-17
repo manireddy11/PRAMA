@@ -14,7 +14,7 @@
 > Prama comes from Sanskrit *pramāṇa*: a valid source of knowledge, or evidence.
 > A P whose bowl is a lens, with the source at its centre.
 
-Prama is a local research assistant with web search, direct chat, follow-up threads, source previews, and verified inline citations. The Next.js app proxies HTTP events from FastAPI on the same origin.
+Prama is an open source AI powered local research assistant with web search, direct chat, follow-up threads, source previews, and verified inline citations. The Next.js app proxies HTTP events from FastAPI on the same origin.
 
 A web question follows a Perplexity-style pipeline:
 
